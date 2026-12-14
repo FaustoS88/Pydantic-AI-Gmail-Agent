@@ -8,12 +8,15 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
 
-from agent import archive_unwanted
+from agent import Dependencies, archive_unwanted, gmail_agent
 
 _MODEL_VIEW = """
 import asyncio, json
@@ -65,11 +68,13 @@ class TestModelView:
         assert "create_reply_draft" in res["instructions"]
         assert "send_reply" not in res["tools"]
         assert "send_reply" not in res["instructions"]
+        assert "leave a gap in square brackets" in res["instructions"]
 
     def test_auto_mode_has_send_tool(self):
         res = _model_view(OPERATION_MODE="auto")
         assert "send_reply" in res["tools"]
         assert "send_reply" in res["instructions"]
+        assert "square brackets" not in res["instructions"]
 
     def test_replies_are_signed_with_the_name_in_the_settings(self):
         assert "sign-off from Sofia" in _model_view()["instructions"]
@@ -79,6 +84,35 @@ class TestModelView:
 
     def test_model_knows_the_address_of_the_owner(self):
         assert "The account owner is me@example.com." in _model_view()["instructions"]
+
+
+def test_tools_use_gmail_one_at_a_time():
+    running, most = 0, 0
+
+    def slow_call(**kwargs):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        time.sleep(0.05)
+        running -= 1
+        return MagicMock()
+
+    def model(messages, info):
+        if len(messages) == 1:
+            calls = [ToolCallPart("remove_star", {"message_id": i}) for i in ("a", "b", "c")]
+            return ModelResponse(parts=calls)
+        result = {"processed_emails": 3, "replies_created": 0, "emails_archived": 0, "summary": ""}
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, result)])
+
+    service = MagicMock()
+    modify = service.users.return_value.messages.return_value.modify
+    modify.side_effect = slow_call
+    deps = Dependencies(service=service, user_email="me@example.com")
+    with gmail_agent.override(model=FunctionModel(model)):
+        gmail_agent.run_sync("Process my starred emails.", deps=deps)
+
+    assert modify.call_count == 3
+    assert most == 1
 
 
 class TestArchiveUnwanted:

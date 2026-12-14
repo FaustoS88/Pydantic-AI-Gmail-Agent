@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import base64
 import email
+import email.policy
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,6 +15,7 @@ from google.auth.exceptions import RefreshError
 
 import gmail
 from gmail import (
+    MAX_TEXT_CHARS,
     build_reply,
     extract_text,
     format_email,
@@ -41,6 +44,7 @@ def sample_message():
                 {"name": "Date", "value": "Tue, 21 Jul 2026 12:00:00 +0000"},
                 {"name": "Message-ID", "value": "<msg123@example.com>"},
             ],
+            "mimeType": "text/plain",
             "body": {"data": encoded_body},
         },
     }
@@ -56,6 +60,11 @@ class TestGetHeader:
         assert get_header(sample_message, "nonexistent") == ""
 
 
+def _part(mime_type: str, text: str) -> dict:
+    data = base64.urlsafe_b64encode(text.encode()).decode()
+    return {"mimeType": mime_type, "body": {"data": data}}
+
+
 class TestExtractText:
     def test_extracts_and_strips_quoted_reply(self, sample_message):
         content = extract_text(sample_message)
@@ -67,9 +76,57 @@ class TestExtractText:
         msg = {"snippet": "Fallback snippet"}
         assert extract_text(msg) == "Fallback snippet"
 
+    def test_keeps_the_answer_under_a_quote(self):
+        msg = {"payload": _part("text/plain", "> Shall we meet?\n\nYes, on Friday.")}
+        assert extract_text(msg) == "Yes, on Friday."
+
+    @pytest.mark.parametrize("nested", [True, False])
+    def test_html_only_message_becomes_plain_text(self, nested):
+        html = "<style>p {color: red}</style><p>Ciao Fausto,</p><p>costa 5&nbsp;&euro;</p>"
+        payload = _part("text/html", html)
+        if nested:
+            attachment = {**_part("text/plain", "Not the email"), "filename": "notes.txt"}
+            payload = {"mimeType": "multipart/mixed", "parts": [payload, attachment]}
+        msg = {"snippet": "Ciao", "payload": payload}
+        assert extract_text(msg).split() == ["Ciao", "Fausto,", "costa", "5", "€"]
+
+    @pytest.mark.parametrize("tag", ["<![x]>", "<a ", "<style", "<!--"])
+    def test_malformed_html_is_read_quickly(self, tag):
+        start = time.monotonic()
+        text = extract_text({"payload": _part("text/html", "<p>Hello</p>" + tag * 20_000)})
+        assert text.startswith("Hello")
+        assert time.monotonic() - start < 2
+
+    def test_blank_plain_version_leaves_the_html_one(self):
+        versions = [_part("text/plain", " \n"), _part("text/html", "<p>Hello</p>")]
+        payload = {"mimeType": "multipart/alternative", "parts": versions}
+        assert extract_text({"snippet": "Hel", "payload": payload}) == "Hello"
+
+    def test_attached_email_stays_out(self):
+        attached = {"mimeType": "message/rfc822", "parts": [_part("text/plain", "From others")]}
+        payload = {"mimeType": "multipart/mixed", "parts": [_part("text/plain", "Hi"), attached]}
+        assert extract_text({"payload": payload}) == "Hi"
+
+    def test_reads_every_piece_once_at_any_depth(self):
+        versions = [_part("text/plain", "First piece"), _part("text/html", "<p>First piece</p>")]
+        payload = {"mimeType": "multipart/alternative", "parts": versions}
+        payload = {"mimeType": "multipart/related", "parts": [payload]}
+        payload = {"mimeType": "multipart/mixed", "parts": [payload, _part("text/plain", "Second")]}
+        assert extract_text({"snippet": "First", "payload": payload}) == "First piece\nSecond"
+
 
 class TestResolveRecipient:
     def test_resolves_from_for_received_message(self, sample_message):
+        assert resolve_recipient(sample_message) == "Alex <alex@example.com>"
+
+    def test_reply_to_wins_over_from(self, sample_message):
+        header = {"name": "Reply-To", "value": "Support <help@example.com>"}
+        sample_message["payload"]["headers"].append(header)
+        assert resolve_recipient(sample_message) == "Support <help@example.com>"
+
+    @pytest.mark.parametrize("value", [" ", "nobody", "undisclosed-recipients:;", "jo@münchen.de"])
+    def test_unusable_reply_to_leaves_from(self, sample_message, value):
+        sample_message["payload"]["headers"].append({"name": "Reply-To", "value": value})
         assert resolve_recipient(sample_message) == "Alex <alex@example.com>"
 
     def test_resolves_to_for_sent_message(self, sample_message):
@@ -86,14 +143,30 @@ class TestFormat:
         assert "Subject: Project Question" in formatted
         assert "Has UNREAD: True" in formatted
 
-    def test_thread_message_is_cut_at_500_characters(self, sample_message):
-        sample_message["payload"]["body"]["data"] = base64.urlsafe_b64encode(b"a" * 501).decode()
-        formatted = format_thread_message(sample_message, 2)
-        assert "Message 2 in thread:" in formatted
-        assert f"Content: {'a' * 500}...\n" in formatted
+    @pytest.mark.parametrize("formatter", [format_email, format_thread_message])
+    def test_only_a_very_long_text_is_cut(self, sample_message, formatter):
+        sample_message["payload"] = _part("text/plain", "a" * MAX_TEXT_CHARS)
+        assert "a" * MAX_TEXT_CHARS + "\n" in formatter(sample_message, 1)
+        sample_message["payload"] = _part("text/plain", "a" * (MAX_TEXT_CHARS + 1))
+        assert "a" * MAX_TEXT_CHARS + " [text cut here]\n" in formatter(sample_message, 1)
 
 
 class TestBuildReply:
+    @pytest.mark.parametrize("name", ["José Núñez", "Rossi, Mario"])
+    def test_recipient_keeps_a_readable_address(self, sample_message, name):
+        sample_message["payload"]["headers"][0]["value"] = f'"{name}" <jose@example.com>'
+        service = MagicMock()
+        messages = service.users.return_value.messages.return_value
+        messages.get.return_value.execute.return_value = sample_message
+
+        raw = base64.urlsafe_b64decode(build_reply(service, "msg123", "Hola")["raw"])
+
+        assert b"<jose@example.com>" in raw
+        reply = email.message_from_bytes(raw, policy=email.policy.default)
+        assert [(a.display_name, a.addr_spec) for a in reply["to"].addresses] == [
+            (name, "jose@example.com")
+        ]
+
     def test_reply_stays_in_the_thread(self, sample_message):
         service = MagicMock()
         messages = service.users.return_value.messages.return_value
