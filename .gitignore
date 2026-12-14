@@ -7,6 +7,9 @@ memory/conversation_memory.json
 token.json
 credentials.json
 
+# Local copy of the inbox for the cleanup: senders and subjects
+cleanup.db*
+
 # Python cache files
 __pycache__/
 *.py[cod]

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2025-2026 Fausto Saccoccio
+# Copyright (C) 2025-2026 FaustoS88
 """Gmail side of the agent: the login, reading messages and building replies."""
 
 from __future__ import annotations
