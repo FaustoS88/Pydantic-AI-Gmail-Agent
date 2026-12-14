@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pydantic-ai-gmail-agent"
+version = "2.0.0"
+description = "Pydantic AI agent that triages starred Gmail threads and drafts replies for review"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.11"
+authors = [{ name = "FaustoS88" }]
+dependencies = [
+    "pydantic-ai>=2.81.0",
+    "pydantic>=2.6.0",
+    "google-api-python-client>=2.100.0",
+    "google-auth>=2.23.0",
+    "google-auth-oauthlib>=1.1.0",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.4"]
+
+[project.urls]
+Repository = "https://github.com/FaustoS88/Pydantic-AI-Gmail-Agent"
+
+[tool.setuptools]
+# No package: the scripts run from the cloned folder, so pip installs only the dependencies.
+py-modules = []
+packages = []
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "SIM", # flake8-simplify
+    "PIE", # flake8-pie
+    "DTZ", # flake8-datetimez
+    "RUF", # ruff-specific
+]
