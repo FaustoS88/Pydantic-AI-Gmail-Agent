@@ -26,6 +26,17 @@ MOVE_CHUNK = 1000
 # and a missed address would lose its protection
 ADDRESS = re.compile(r'[^\s<>()\[\],;:"]+@[^\s<>()\[\],;:"]+')
 
+# Invoices, payments and contracts, also in Invoice_2024: one subject rules out the trash
+PAPERS = re.compile(
+    r"(?<![^\W\d_])(?:invoices?|receipts?|bills?|billing|payslips?|payroll|tax(?:es)?|contracts?"
+    r"|statements?|payments?|refunds?|fattur[ae]|fatturazione|ricevut[ae]|scontrin[oi]|bollett[ae]"
+    r"|contratt[oi]|contrattual[ei]|bust[ae] paga|cedolin[oi]|estratt[oi] conto|rendicont[oi]"
+    r"|pagament[oi]|bonific[oi]|addebit[oi]|rimbors[oi]|polizz[ae]|impost[ae]|f24"
+    r"|facturas?|facturaci[oó]n|recibos?|contratos?|n[oó]minas?|extractos?|pagos?|transferencias?"
+    r"|adeudos?|reembolsos?|p[oó]lizas?|impuestos?)(?![^\W\d_])",
+    re.IGNORECASE,
+)
+
 MOVES = {
     "archive": {"removeLabelIds": ["INBOX"]},
     "trash": {"addLabelIds": ["TRASH"], "removeLabelIds": ["INBOX"]},
@@ -161,8 +172,11 @@ class Inbox:
                 (sender["sender"],),
             )
             sender["subjects"] = [row["subject"] for row in subjects]
-            ids = self.db.execute("SELECT id FROM mail WHERE sender = ?", (sender["sender"],))
-            sender["ids"] = [row["id"] for row in ids]
+            mails = self.db.execute(
+                "SELECT id, subject FROM mail WHERE sender = ?", (sender["sender"],)
+            ).fetchall()
+            sender["ids"] = [row["id"] for row in mails]
+            sender["papers"] = sum(bool(PAPERS.search(row["subject"])) for row in mails)
         return senders
 
     def decide(self, proposal: list[dict], decisions: dict[str, str]) -> None:

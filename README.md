@@ -29,7 +29,7 @@ The cleanup shows 25 senders at a time, starting from those with the most emails
 Each part has one job:
 
 - **Code** reads the inbox into `cleanup.db` and leaves out the senders you wrote to and the ones with a starred email in the inbox. The model never sees them.
-- **Pydantic AI** gives one typed verdict per sender. Only bulk mail without attachments can be proposed for the Trash: for any other sender, the code turns a trash verdict into an archive.
+- **Pydantic AI** gives one typed verdict per sender. Only bulk mail without attachments can be proposed for the Trash, and only if none of its subjects has one of the words for invoices, payments and contracts listed in `inbox.py`, in English, Italian and Spanish. For any other sender, the code turns a trash verdict into an archive. A list of words can miss a document, so read the list before your `ok`.
 - **LangGraph** waits for your answer. Its SQLite checkpointer keeps the list, so the next run shows it without a second model call. If the program stops in the middle of the moves, the next run finishes them.
 - **Code** moves what you approved and logs it. An email you starred or filed while the list was waiting stays where it is.
 
@@ -47,7 +47,7 @@ Each part has one job:
 - In `draft` mode the send tool is not registered, so the model has no way to send, whatever an email says. The instructions also tell the model to treat emails as data: that is a request to the model, not a block, so keep `auto` for a mailbox whose senders you trust.
 - The agent asks Google for the `gmail.modify` scope, which [does not allow permanent deletion](https://developers.google.com/workspace/gmail/api/auth/scopes).
 - The cleanup archives emails or moves them to the Trash, only after your `ok`, in both modes.
-- The text of the starred emails and of their threads goes to the model provider you choose. For the cleanup it gets the name and address of each sender, the counts, the last date, whether it is bulk mail or has attachments, and up to three subjects, never the text of an email.
+- The text of the starred emails and of their threads goes to the model provider you choose. For the cleanup it gets the name and address of each sender, the counts (one is how many subjects are about payments or contracts), the last date, whether it is bulk mail or has attachments, and up to three subjects, never the text of an email.
 
 ## Quick Start
 

@@ -11,7 +11,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from cleanup import ask_owner, cleanup_agent, run_cleanup
-from inbox import Inbox
+from inbox import PAPERS, Inbox
 
 ME = "me@example.com"
 
@@ -31,14 +31,15 @@ class FakeGmail:
         self.stop_after_write: int | None = None
         self.offline = False
 
-    def add(self, sender="", *labels, to=ME, cc="", bulk=False, attachment=False):
-        headers = {"From": sender, "To": to, "Subject": f"Subject {len(self.emails)}"}
+    def add(self, sender="", *labels, to=ME, cc="", bulk=False, attachment=False, subject=""):
+        subject = subject or f"Subject {len(self.emails)}"
+        headers = {"From": sender, "To": to, "Subject": subject}
         headers |= {"Cc": cc} if cc else {}
         headers |= {"List-Unsubscribe": "<https://example.com>"} if bulk else {}
         email_id = f"m{len(self.emails)}"
         self.emails[email_id] = {
             "id": email_id,
-            "internalDate": "1765700000000",
+            "internalDate": str(1765700000000 + 1000 * len(self.emails)),
             "labels": set(labels or ["INBOX", "UNREAD"]),
             "attachment": attachment,
             "payload": {"headers": [{"name": k, "value": v} for k, v in headers.items()]},
@@ -168,6 +169,34 @@ def test_only_bulk_mail_without_attachments_is_proposed_for_the_trash(gmail, sit
         "anna@example.com": "archive",
         "mail@energy.example": "archive",
     }
+
+
+def test_one_invoice_among_the_newsletters_keeps_a_sender_out_of_the_trash(gmail, sitting):
+    gmail.add("Phone <mail@phone.example>", bulk=True, subject="La tua FATTURA di marzo")
+    for _ in range(4):
+        gmail.add("Phone <mail@phone.example>", bulk=True)
+    gmail.add("Shop <news@shop.example>", bulk=True, subject="Hai ricevuto uno sconto")
+    seen = []
+    _, _, prompts = sitting(lambda proposal: seen.extend(proposal))
+    assert approve(seen) == {"mail@phone.example": "archive", "news@shop.example": "trash"}
+    assert "FATTURA" not in prompts[0]  # an old one, the model sees only the latest subjects
+    assert prompts[0].count("1 about payments or contracts") == 1
+
+
+@pytest.mark.parametrize(
+    ("subject", "found"),
+    [
+        ("Invoice_2024.pdf", True),
+        ("2024_invoice.pdf", True),
+        ("Fattura123 del 3/4", True),
+        ("Tu nómina de marzo", True),
+        ("Busta paga di aprile", True),
+        ("Hai ricevuto un messaggio", False),
+        ("Syntax for taxis", False),
+    ],
+)
+def test_papers_are_recognized_by_the_words_of_the_subject(subject, found):
+    assert bool(PAPERS.search(subject)) == found
 
 
 def test_protected_senders_stay_out_whatever_is_approved(gmail, sitting):
@@ -326,7 +355,7 @@ def test_terminal_changes_the_list_before_the_approval(monkeypatch, capsys):
     proposal = [
         {"sender": f"{n}@x.example", "name": n, "action": "trash", "reason": "why"}
         | {"emails": 1, "unread": 1, "latest": "2026-12-01", "subjects": ["Hi"]}
-        | {"bulk": 1, "attachment": 0}
+        | {"bulk": 1, "attachment": 0, "papers": 0}
         for n in "abc"
     ]
     answers = iter(["", "keep 9", "keep 1 3", "archive 2", "ok"])

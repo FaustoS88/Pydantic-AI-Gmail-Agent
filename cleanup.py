@@ -67,6 +67,7 @@ def describe(sender: dict) -> str:
     facts = [f"{sender['emails']} emails", f"{sender['unread']} unread", f"last {sender['latest']}"]
     facts.append("bulk mail" if sender["bulk"] else "not bulk mail")
     facts += ["attachments"] if sender["attachment"] else []
+    facts += [f"{sender['papers']} about payments or contracts"] if sender["papers"] else []
     return f"{sender['name']} <{sender['sender']}>: {', '.join(facts)}"
 
 
@@ -92,8 +93,9 @@ def propose(state: State, runtime: Runtime[Inbox]) -> State:
     for verdict in cleanup_agent.run_sync(prompt, deps=len(senders)).output:
         sender = senders[verdict.number - 1]
         sender["action"], sender["reason"] = verdict.action, printable(verdict.reason)
-        # only bulk mail without attachments can go to the trash on the word of the model
-        if verdict.action == "trash" and (sender["attachment"] or not sender["bulk"]):
+        # only bulk mail without attachments or papers can go to the trash on the word of the model
+        spared = sender["attachment"] or sender["papers"] or not sender["bulk"]
+        if verdict.action == "trash" and spared:
             sender["action"] = "archive"
     return {"proposal": sorted(senders, key=lambda s: s["action"], reverse=True)}
 
