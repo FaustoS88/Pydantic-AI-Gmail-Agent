@@ -4,7 +4,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
-A [Pydantic AI](https://ai.pydantic.dev/) agent that goes through your unread starred emails, reads each conversation and prepares the replies as Gmail drafts. You review them and send them yourself.
+A [Pydantic AI](https://ai.pydantic.dev/) agent for your Gmail. It prepares replies to your unread starred emails as drafts, for you to review and send. Its `cleanup` command tidies the inbox sender by sender, and moves nothing until you approve.
 
 ## What it does
 
@@ -16,9 +16,28 @@ For each starred email that is still unread, the agent:
 
 At the end it archives the promotions left in the inbox, up to 100 per run, and prints a summary. Archived emails stay in All Mail.
 
+## Cleaning up the inbox
+
+```bash
+python run.py cleanup                 # decide what leaves the inbox
+python run.py undo                    # put the moved emails back in the inbox
+python run.py undo news@shop.example  # or only the emails of one sender
+```
+
+The cleanup shows 25 senders at a time, starting from those with the most emails. Each one has a proposed action (keep, archive or trash) and a reason. You change what you want, then write `ok` to move the emails or `q` to stop. The next run goes on from the same list, even days later. Your `ok` covers the emails counted in the list: the ones that arrive later stay in the inbox.
+
+Each part has one job:
+
+- **Code** reads the inbox into `cleanup.db` and leaves out the senders you wrote to and the ones with a starred email in the inbox. The model never sees them.
+- **Pydantic AI** gives one typed verdict per sender. Only bulk mail without attachments can be proposed for the Trash: for any other sender, the code turns a trash verdict into an archive.
+- **LangGraph** waits for your answer. Its SQLite checkpointer keeps the list, so the next run shows it without a second model call. If the program stops in the middle of the moves, the next run finishes them.
+- **Code** moves what you approved and logs it. An email you starred or filed while the list was waiting stays where it is.
+
+`undo` puts back the archived emails and the ones still in the Trash. Gmail [deletes them from there after 30 days](https://support.google.com/mail/answer/7401), and until then they count towards your storage. Gmail lets the cleanup read about 300 emails a minute, so the first run on 10,000 emails takes over half an hour; if you stop it, the next run reads only what is missing.
+
 ## What it can change
 
-| | `draft` mode (default) | `auto` mode |
+| Replies | `draft` mode (default) | `auto` mode |
 |---|---|---|
 | Create drafts | yes | yes |
 | Remove stars, archive promotions | yes | yes |
@@ -27,7 +46,8 @@ At the end it archives the promotions left in the inbox, up to 100 per run, and 
 
 - In `draft` mode the send tool is not registered, so the model has no way to send, whatever an email says. The instructions also tell the model to treat emails as data: that is a request to the model, not a block, so keep `auto` for a mailbox whose senders you trust.
 - The agent asks Google for the `gmail.modify` scope, which [does not allow permanent deletion](https://developers.google.com/workspace/gmail/api/auth/scopes).
-- The text of the starred emails and of their threads goes to the model provider you choose.
+- The cleanup archives emails or moves them to the Trash, only after your `ok`, in both modes.
+- The text of the starred emails and of their threads goes to the model provider you choose. For the cleanup it gets the name and address of each sender, the counts, the last date, whether it is bulk mail or has attachments, and up to three subjects, never the text of an email.
 
 ## Quick Start
 
@@ -68,6 +88,8 @@ Every variable, with its default and what it does, is in [`.env.example`](.env.e
 
 - **`agent.py`**: the agent from top to bottom: dependencies, result, agent, instructions, tools and run
 - **`gmail.py`**: the Google login, reading messages and building replies
+- **`cleanup.py`**: the cleanup from top to bottom: agent, graph, approval
+- **`inbox.py`**: the local copy of the inbox, the protected senders, the moves and their log
 - **`config.py`**: the settings, read from the environment and `.env`
 - **`run.py`**: the command line
 - **`tests/`**: offline tests, with no Google account and no API key
