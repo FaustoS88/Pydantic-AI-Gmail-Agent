@@ -11,7 +11,7 @@ A [Pydantic AI](https://ai.pydantic.dev/) agent that goes through your unread st
 For each starred email that is still unread, the agent:
 
 1. reads the thread, and skips it if the last message is yours, or if it is spam or a promotion;
-2. writes a reply when the email needs one, in the language and tone of the conversation, and saves it as a draft in the same thread;
+2. writes a reply when the email needs one, in the language and tone of the conversation, and saves it as a draft in the same thread, with a gap such as `[day and time]` where only you know the answer;
 3. removes the star from the emails it handled, so the next run does not take them again.
 
 At the end it archives the promotions left in the inbox, up to 100 per run, and prints a summary. Archived emails stay in All Mail.

@@ -68,11 +68,13 @@ class TestModelView:
         assert "create_reply_draft" in res["instructions"]
         assert "send_reply" not in res["tools"]
         assert "send_reply" not in res["instructions"]
+        assert "leave a gap in square brackets" in res["instructions"]
 
     def test_auto_mode_has_send_tool(self):
         res = _model_view(OPERATION_MODE="auto")
         assert "send_reply" in res["tools"]
         assert "send_reply" in res["instructions"]
+        assert "square brackets" not in res["instructions"]
 
     def test_replies_are_signed_with_the_name_in_the_settings(self):
         assert "sign-off from Sofia" in _model_view()["instructions"]
