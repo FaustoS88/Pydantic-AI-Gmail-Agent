@@ -46,6 +46,8 @@ gmail_agent = Agent(
     ],
     # the API key is read at the first run, not at import
     defer_model_check=True,
+    # one tool at a time: the Google client is not thread-safe
+    max_tool_concurrency=1,
 )
 
 SEND_ENABLED = OPERATION_MODE == "auto"
