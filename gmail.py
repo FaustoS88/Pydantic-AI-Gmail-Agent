@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import base64
+import html
 import logging
+import re
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -22,6 +24,18 @@ logger = logging.getLogger(__name__)
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 CREDENTIALS_FILE = Path("credentials.json")
 TOKEN_FILE = Path("token.json")
+
+# About 5,000 tokens per message: whole emails pass, a huge one does not fill the context
+MAX_TEXT_CHARS = 20_000
+
+# Each pattern stops at the next tag or takes the rest, so a malformed body costs no extra time
+HTML_HIDDEN = re.compile(
+    r"<!--.*?(?:-->|\Z)|<(script|style|title)\b.*?(?:</\1\s*>|\Z)", re.IGNORECASE | re.DOTALL
+)
+HTML_BLOCK = re.compile(
+    r"</?(?:br|p|div|table|tr|td|th|ul|ol|li|h[1-6]|hr|blockquote)\b[^<>]*>", re.IGNORECASE
+)
+HTML_TAG = re.compile(r"</?[a-z!?][^<>]*>", re.IGNORECASE)
 
 
 def load_credentials() -> Credentials:
@@ -62,31 +76,37 @@ def get_header(message: dict, name: str) -> str:
     return ""
 
 
-def extract_text(message: dict) -> str:
-    """Return the plain text of a message up to the first quoted line, or its snippet."""
-    payload = message.get("payload", {})
-    data = payload.get("body", {}).get("data")
-    if not data:
-        parts = payload.get("parts", [])
-        nested = [sub for part in parts for sub in [part, *part.get("parts", [])]]
-        data = next(
-            (
-                part["body"]["data"]
-                for part in nested
-                if part.get("mimeType") == "text/plain" and part.get("body", {}).get("data")
-            ),
-            None,
-        )
-    if not data:
-        return message.get("snippet", "")
+def html_to_text(source: str) -> str:
+    """Return the visible text of an HTML body, with a line for each block."""
+    text = re.sub(r"\s+", " ", HTML_HIDDEN.sub("", source))
+    text = HTML_TAG.sub("", HTML_BLOCK.sub("\n", text))
+    lines = (line.strip() for line in html.unescape(text).split("\n"))
+    return "\n".join(line for line in lines if line)
 
-    lines = []
+
+def part_text(part: dict) -> str:
+    """Return the text of a MIME part: one version of an alternative, or all the pieces in order."""
+    kind = part.get("mimeType")
+    if part.get("filename") or kind == "message/rfc822":  # attachments
+        return ""
+    texts = [text for sub in part.get("parts", []) if (text := part_text(sub).strip())]
+    if texts:
+        return texts[0] if kind == "multipart/alternative" else "\n".join(texts)
+    data = part.get("body", {}).get("data")
+    if not data or kind not in ("text/plain", "text/html"):
+        return ""
     # the extra padding is ignored, and a body that comes without it still decodes
-    for line in base64.urlsafe_b64decode(data + "==").decode("utf-8", errors="replace").split("\n"):
-        if line.strip().startswith(">"):
-            break
-        lines.append(line)
-    return "\n".join(lines).strip()
+    text = base64.urlsafe_b64decode(data + "==").decode("utf-8", errors="replace")
+    return html_to_text(text) if kind == "text/html" else text
+
+
+def extract_text(message: dict) -> str:
+    """Return the text of a message without the quoted lines, or its snippet when it has none."""
+    lines = part_text(message.get("payload", {})).splitlines()
+    text = "\n".join(line for line in lines if not line.lstrip().startswith(">")).strip()
+    if not text:
+        return message.get("snippet", "")
+    return text if len(text) <= MAX_TEXT_CHARS else text[:MAX_TEXT_CHARS] + " [text cut here]"
 
 
 def format_email(message: dict, index: int) -> str:
@@ -108,15 +128,14 @@ def format_email(message: dict, index: int) -> str:
 
 
 def format_thread_message(message: dict, index: int) -> str:
-    """Format one message of a thread for the model, with its first 500 characters."""
-    text = extract_text(message)
+    """Format one message of a thread for the model."""
     return (
         f"Message {index} in thread:\n"
         f"  From: {get_header(message, 'from')}\n"
         f"  Date: {get_header(message, 'date')}\n"
         f"  Subject: {get_header(message, 'subject')}\n"
         f"  Unread: {'UNREAD' in message.get('labelIds', [])}\n"
-        f"  Content: {text[:500]}{'...' if len(text) > 500 else ''}\n"
+        f"  Content: {extract_text(message)}\n"
     )
 
 
