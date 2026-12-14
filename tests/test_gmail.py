@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import email
+import email.policy
 import time
 from unittest.mock import MagicMock
 
@@ -118,6 +119,16 @@ class TestResolveRecipient:
     def test_resolves_from_for_received_message(self, sample_message):
         assert resolve_recipient(sample_message) == "Alex <alex@example.com>"
 
+    def test_reply_to_wins_over_from(self, sample_message):
+        header = {"name": "Reply-To", "value": "Support <help@example.com>"}
+        sample_message["payload"]["headers"].append(header)
+        assert resolve_recipient(sample_message) == "Support <help@example.com>"
+
+    @pytest.mark.parametrize("value", [" ", "nobody", "undisclosed-recipients:;", "jo@münchen.de"])
+    def test_unusable_reply_to_leaves_from(self, sample_message, value):
+        sample_message["payload"]["headers"].append({"name": "Reply-To", "value": value})
+        assert resolve_recipient(sample_message) == "Alex <alex@example.com>"
+
     def test_resolves_to_for_sent_message(self, sample_message):
         sample_message["labelIds"].append("SENT")
         assert resolve_recipient(sample_message) == "Sofia <me@example.com>"
@@ -141,6 +152,21 @@ class TestFormat:
 
 
 class TestBuildReply:
+    @pytest.mark.parametrize("name", ["José Núñez", "Rossi, Mario"])
+    def test_recipient_keeps_a_readable_address(self, sample_message, name):
+        sample_message["payload"]["headers"][0]["value"] = f'"{name}" <jose@example.com>'
+        service = MagicMock()
+        messages = service.users.return_value.messages.return_value
+        messages.get.return_value.execute.return_value = sample_message
+
+        raw = base64.urlsafe_b64decode(build_reply(service, "msg123", "Hola")["raw"])
+
+        assert b"<jose@example.com>" in raw
+        reply = email.message_from_bytes(raw, policy=email.policy.default)
+        assert [(a.display_name, a.addr_spec) for a in reply["to"].addresses] == [
+            (name, "jose@example.com")
+        ]
+
     def test_reply_stays_in_the_thread(self, sample_message):
         service = MagicMock()
         messages = service.users.return_value.messages.return_value

@@ -10,6 +10,7 @@ import logging
 import re
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr, getaddresses
 from pathlib import Path
 
 from google.auth.exceptions import RefreshError
@@ -140,8 +141,15 @@ def format_thread_message(message: dict, index: int) -> str:
 
 
 def resolve_recipient(message: dict) -> str:
-    """Return the address to reply to: the sender, or the recipient of a message the owner sent."""
-    return get_header(message, "to" if "SENT" in message.get("labelIds", []) else "from")
+    """Return who gets the reply: the sender, or the recipient of a message the owner sent."""
+    names = ("to",) if "SENT" in message.get("labelIds", []) else ("reply-to", "from")
+    for name in names:
+        addresses = getaddresses([get_header(message, name)])
+        # formataddr encodes an accented name and leaves the address as it is
+        found = [formataddr(a) for a in addresses if "@" in a[1] and a[1].isascii()]
+        if found:
+            return ", ".join(found)
+    return get_header(message, names[-1])
 
 
 def build_reply(service: Resource, message_id: str, text: str) -> dict:
