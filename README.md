@@ -1,111 +1,89 @@
-# Gmail Pydantic AI Agent (v2)
+# Gmail Agent
 
+[![Tests](https://github.com/FaustoS88/Pydantic-AI-Gmail-Agent/actions/workflows/tests.yml/badge.svg)](https://github.com/FaustoS88/Pydantic-AI-Gmail-Agent/actions/workflows/tests.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
-An intelligent, autonomous AI agent built with **Pydantic AI v2** to monitor, triage, and reply to Gmail messages.
+A [Pydantic AI](https://ai.pydantic.dev/) agent that goes through your unread starred emails, reads each conversation and prepares the replies as Gmail drafts. You review them and send them yourself.
 
-Unlike traditional linear pipelines that call LLMs as step-by-step helper functions, this architecture puts **Pydantic AI in full control**: the agent evaluates unread starred emails, reads thread context, decides whether to generate replies, constructs drafts or sends messages, and manages stars — producing structured output (`GmailResult`) directly.
+## What it does
 
-## 🚀 Key Improvements in v2
+For each starred email that is still unread, the agent:
 
-- **True Agentic Control**: `gmail_agent.run()` orchestrates tool calls, reasoning loops, and structured output. No manual tool invocation or dummy context hacks.
-- **Pydantic AI v2 Capability Architecture**:
-  - `gmail_tools`: 6 atomic Gmail actions (`fetch_starred_emails`, `get_thread_context`, `create_reply_draft`, `send_reply`, `remove_star`, `archive_unwanted`). `send_reply` is registered only in `auto` mode.
-  - `sofia_persona`: Persona instructions for warm, professional, language-matching email generation.
-  - `email_memory`: Contextual thread awareness instructions (replaces 400+ lines of fragile regex extraction).
-- **Thinking Capability**: Integrated `Thinking(effort="high")` for extended reasoning across complex email threads.
-- **Safe Archiving**: Promotions still in the inbox are archived (moved to All Mail), up to 100 per run, never deleted. Spam is left in Spam.
-- **Token Management**: Automatic OAuth token refresh in `load_credentials()` and `get_tokens.py`.
-- **Security & Prompt Guard**: In `draft` mode, the default, the send tool does not exist: `send_reply` is registered only with `OPERATION_MODE=auto`, so no email can make the agent send mail. Draft mode is not read-only: the agent still creates drafts, removes stars and runs `archive_unwanted`. The prompt also tells the model to treat email content as untrusted data; that is an instruction, not a block, so `auto` is for mailboxes whose senders you trust.
+1. reads the thread, and skips it if the last message is yours, or if it is spam or a promotion;
+2. writes a reply when the email needs one, in the language and tone of the conversation, and saves it as a draft in the same thread;
+3. removes the star from the emails it handled, so the next run does not take them again.
 
----
+At the end it archives the promotions left in the inbox, up to 100 per run, and prints a summary. Archived emails stay in All Mail.
 
-## 🛠️ Architecture
+## What it can change
 
-```
-Pydantic-AI-Gmail-Agent/
-├── config.py                 # Centralized configuration & environment tunables
-├── gmail_utils.py            # Shared Gmail helpers (header extraction, MIME threading)
-├── gmail_agent.py            # Entry point: agent initialization & agent.run()
-├── get_tokens.py             # OAuth token setup and automatic refresh
-├── capabilities/             # Pydantic AI v2 Capability modules
-│   ├── gmail_tools.py        # Gmail API action tools
-│   ├── sofia_persona.py      # Reply persona and prompt injection guardrails
-│   └── email_memory.py       # Thread context & continuity instructions
-├── requirements.txt          # Explicit dependency declarations
-├── credentials.json.example  # Google OAuth client example
-├── .env.example              # Environment variables template
-└── tests/                    # Unit test suite
-    ├── test_gmail_utils.py
-    └── test_agent.py
-```
+| | `draft` mode (default) | `auto` mode |
+|---|---|---|
+| Create drafts | yes | yes |
+| Remove stars, archive promotions | yes | yes |
+| Send replies without a review | **no** | yes |
+| Delete emails for good | **no** | **no** |
 
----
+- In `draft` mode the send tool is not registered, so the model has no way to send, whatever an email says. The instructions also tell the model to treat emails as data: that is a request to the model, not a block, so keep `auto` for a mailbox whose senders you trust.
+- The agent asks Google for the `gmail.modify` scope, which [does not allow permanent deletion](https://developers.google.com/workspace/gmail/api/auth/scopes).
+- The text of the starred emails and of their threads goes to the model provider you choose.
 
-## 💻 Installation
+## Quick Start
 
-1. **Clone the repository and install dependencies**:
+You need Python 3.11 or later, an [OpenRouter](https://openrouter.ai/) API key and a Google Cloud project.
+
+1. **Clone the repository and install the dependencies**
+
    ```bash
    git clone https://github.com/FaustoS88/Pydantic-AI-Gmail-Agent.git
    cd Pydantic-AI-Gmail-Agent
-   pip install -r requirements.txt
+   python -m venv venv
+   source venv/bin/activate  # on Windows: venv\Scripts\activate
+   pip install .
+   cp -n .env.example .env   # then add your API key
    ```
 
-2. **Configure Environment Variables**:
+   `pip install .` installs the dependencies only; the scripts run from this folder.
+
+2. **Create the Google credentials** in the [Google Cloud Console](https://console.cloud.google.com/)
+
+   - Enable the **Gmail API** under *APIs & Services*.
+   - Configure the *OAuth consent screen* and add your address to the *Test users*.
+   - Create an *OAuth client ID* of type *Desktop app*, download its JSON file and save it as `credentials.json` in this folder.
+
+3. **Star a few unread emails in Gmail and run the agent**
+
    ```bash
-   cp .env.example .env
-   ```
-   Edit `.env`:
-   ```env
-   MY_OPENROUTER_API_KEY=your_openrouter_api_key_here
-   OPERATION_MODE=draft   # "draft" (default: drafts for review, no send tool) or "auto" (adds send_reply, sends directly)
+   python run.py
    ```
 
-3. **Set Up Google OAuth Credentials**:
-   - Go to [Google Cloud Console](https://console.cloud.google.com/)
-   - Enable the **Gmail API** under *APIs & Services*
-   - Configure *OAuth consent screen* and add your email to *Test Users*
-   - Create *OAuth Client ID* (Desktop application)
-   - Download the JSON credentials file and save it as `credentials.json` in the root directory.
+   The first run opens the browser for the Google login and saves it in `token.json`. While the Google app is in *Testing*, Google [ends the login after 7 days](https://developers.google.com/identity/protocols/oauth2), and the next run opens the browser again.
 
-4. **Authorize Access**:
-   ```bash
-   python get_tokens.py
-   ```
-   Follow the browser prompt. `token.json` will be generated with automatic refresh support.
+## Settings
 
----
+Every variable, with its default and what it does, is in [`.env.example`](.env.example): the model, the mode, the name that signs the replies and the number of starred emails per run. `GMAIL_AGENT_MODEL` takes any [Pydantic AI model string](https://ai.pydantic.dev/models/), with the API key that its provider reads.
 
-## ⚡ Usage
+## Key Components
 
-Run the agent:
+- **`agent.py`**: the agent from top to bottom: dependencies, result, agent, instructions, tools and run
+- **`gmail.py`**: the Google login, reading messages and building replies
+- **`config.py`**: the settings, read from the environment and `.env`
+- **`run.py`**: the command line
+- **`tests/`**: offline tests, with no Google account and no API key
+
+## Development
+
 ```bash
-python gmail_agent.py
-```
-
-### Agent Execution Workflow
-
-```
-1. Fetch Starred Emails  ──►  Reads unread messages from starred threads
-2. Thread Context       ──►  Fetches full message history per thread
-3. Reason & Draft/Send  ──►  Sofia persona generates language-matched reply
-4. Unstar & Archive     ──►  Removes star flag & archives inbox promotions
-5. Structured Result    ──►  Returns GmailResult(processed, replies, archived, summary)
-```
-
----
-
-## 🧪 Testing
-
-Run the automated test suite:
-```bash
+pip install ".[dev]" ruff==0.16.1
+ruff check .
 pytest tests/
 ```
 
----
+The CI runs the same checks on every push and pull request, with the tests on Python 3.11 and 3.12.
 
-## 📜 License
+## License
 
-AGPL-3.0-or-later — see [`LICENSE`](LICENSE).
+AGPL-3.0-or-later, see [`LICENSE`](LICENSE).
 
 Copyright © 2025–2026 Fausto Saccoccio.
