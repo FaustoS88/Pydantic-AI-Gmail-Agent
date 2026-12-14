@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2025-2026 Fausto Saccoccio
+# Copyright (C) 2025-2026 FaustoS88
 """Command line for the Gmail agent: reply to the starred emails, or clean up the inbox."""
 
 import argparse

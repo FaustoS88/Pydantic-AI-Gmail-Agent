@@ -108,4 +108,4 @@ The CI runs the same checks on every push and pull request, with the tests on Py
 
 AGPL-3.0-or-later, see [`LICENSE`](LICENSE).
 
-Copyright © 2025–2026 Fausto Saccoccio.
+Copyright © 2025–2026 FaustoS88.

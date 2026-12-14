@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2025-2026 Fausto Saccoccio
+# Copyright (C) 2025-2026 FaustoS88
 """Settings of the Gmail agent, read from the environment and `.env`."""
 
 import os

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2025-2026 Fausto Saccoccio
+# Copyright (C) 2025-2026 FaustoS88
 """Tests for the cleanup: what can move, when it moves, and how it comes back."""
 
 from __future__ import annotations
