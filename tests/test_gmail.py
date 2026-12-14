@@ -97,6 +97,17 @@ class TestExtractText:
         assert text.startswith("Hello")
         assert time.monotonic() - start < 2
 
+    def test_huge_character_number_is_replaced(self):
+        html = f"<p>Hello&#{'9' * 5_000};</p><p>&#233; &eacute; &#x1F600;</p>"
+        assert extract_text({"payload": _part("text/html", html)}) == "Hello\ufffd\né é 😀"
+
+    def test_tags_split_lines_and_lose_no_text(self):
+        html = (
+            "<style>p {}</style ><section>One</section><pre>Two</pre>"
+            "<title-bar>Three</title-bar><header>Four</header>"
+        )
+        assert extract_text({"payload": _part("text/html", html)}) == "One\nTwo\nThree\nFour"
+
     def test_blank_plain_version_leaves_the_html_one(self):
         versions = [_part("text/plain", " \n"), _part("text/html", "<p>Hello</p>")]
         payload = {"mimeType": "multipart/alternative", "parts": versions}

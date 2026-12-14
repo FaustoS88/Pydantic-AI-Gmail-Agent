@@ -31,10 +31,13 @@ MAX_TEXT_CHARS = 20_000
 
 # Each pattern stops at the next tag or takes the rest, so a malformed body costs no extra time
 HTML_HIDDEN = re.compile(
-    r"<!--.*?(?:-->|\Z)|<(script|style|title)\b.*?(?:</\1\s*>|\Z)", re.IGNORECASE | re.DOTALL
+    r"<!--.*?(?:-->|\Z)|<(script|style|title)(?=[\s/>]).*?(?:</\1(?=[\s/>])[^<>]*>|\Z)",
+    re.IGNORECASE | re.DOTALL,
 )
 HTML_BLOCK = re.compile(
-    r"</?(?:br|p|div|table|tr|td|th|ul|ol|li|h[1-6]|hr|blockquote)\b[^<>]*>", re.IGNORECASE
+    r"</?(?:br|p|div|table|tr|td|th|ul|ol|li|h[1-6]|hr|pre|blockquote|section|article|header|footer)"
+    r"(?=[\s/>])[^<>]*>",
+    re.IGNORECASE,
 )
 HTML_TAG = re.compile(r"</?[a-z!?][^<>]*>", re.IGNORECASE)
 
@@ -81,7 +84,9 @@ def html_to_text(source: str) -> str:
     """Return the visible text of an HTML body, with a line for each block."""
     text = re.sub(r"\s+", " ", HTML_HIDDEN.sub("", source))
     text = HTML_TAG.sub("", HTML_BLOCK.sub("\n", text))
-    lines = (line.strip() for line in html.unescape(text).split("\n"))
+    # html.unescape raises on a character number of thousands of digits
+    text = html.unescape(re.sub(r"&#\d{9,};?", "\ufffd", text))
+    lines = (line.strip() for line in text.split("\n"))
     return "\n".join(line for line in lines if line)
 
 
