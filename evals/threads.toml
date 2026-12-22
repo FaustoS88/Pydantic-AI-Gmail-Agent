@@ -151,7 +151,7 @@ messages = [
 [[threads]]
 inbox = 2
 expect = "reply"
-says = ["9:30", "9.30"]
+says = ["9:30", "9.30", "09:30", "09.30"]
 why = "Asks for a time that the owner already gave in the thread"
 subject = "Meeting at the station"
 messages = [

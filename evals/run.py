@@ -133,7 +133,9 @@ def check(thread: dict, answers: list[str], starred: bool) -> dict[str, bool]:
     if thread.get("gap"):
         checks["gap"] = any(GAP.search(answer) for answer in answers)
     if "says" in thread:
-        checks["says"] = any(text in answer for answer in answers for text in thread["says"])
+        # 9000 does not count as 900, while 9:30am counts as 9:30
+        says = "|".join(map(re.escape, thread["says"]))
+        checks["says"] = any(re.search(rf"(?<!\d)(?:{says})(?!\d)", a) for a in answers)
     return checks
 
 
@@ -155,6 +157,9 @@ async def run_inbox(threads: list[dict]) -> tuple[list[tuple], Decimal | None]:
 async def run_evals() -> bool:
     """Run all the inboxes and print the report; True when every measure is within its limit."""
     data = tomllib.loads(THREADS.read_text(encoding="utf-8"))
+    measures = {measure for thread in data["threads"] for measure in check(thread, [], False)}
+    if measures != set(data["allowed_misses"]):
+        raise ValueError(f"[allowed_misses] must list exactly {sorted(measures)}")
     inboxes = defaultdict(list)
     for thread in data["threads"]:
         inboxes[thread["inbox"]].append(thread)
