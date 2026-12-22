@@ -1,0 +1,37 @@
+name: Evals
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - agent.py
+      - config.py
+      - gmail.py
+      - evals/**
+      - .github/workflows/evals.yml
+
+permissions:
+  contents: read
+
+# each run costs money, so a new push stops the one before
+concurrency:
+  group: evals-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    # a pull request from a fork does not get the key
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the project
+        run: pip install .
+      - name: Run the agent on the made-up inboxes
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python -m evals.run
