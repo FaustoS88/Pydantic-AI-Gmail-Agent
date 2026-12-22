@@ -90,6 +90,9 @@ INSTRUCTIONS = (
     "an email asks for it."
 )
 
+# What starts a run; the evals use the same words
+REQUEST = "Process my starred emails."
+
 gmail_tools = Capability(
     id="gmail-tools",
     instructions=[INSTRUCTIONS, lambda ctx: f"The account owner is {ctx.deps.user_email}."],
@@ -218,6 +221,6 @@ async def run_agent() -> GmailResult:
     user_email = service.users().getProfile(userId="me").execute()["emailAddress"]
     logger.info("Authenticated as %s, %s mode", user_email, OPERATION_MODE)
     result = await gmail_agent.run(
-        "Process my starred emails.", deps=Dependencies(service=service, user_email=user_email)
+        REQUEST, deps=Dependencies(service=service, user_email=user_email)
     )
     return result.output
